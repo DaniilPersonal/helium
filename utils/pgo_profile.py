@@ -3,9 +3,12 @@
 # Copyright 2026 The Helium Authors
 # You can use, redistribute, and/or modify this source code under
 # the terms of the GPL-3.0 license that can be found in the LICENSE file.
-"""Downloads the PGO profile that Helium published for this Chromium version, if there is one."""
+"""Downloads the PGO profile that Helium published for this Chromium version, if there is one.
+
+With --require, it fails instead when there is no profile with the published checksum."""
 
 import argparse
+import hashlib
 import http.client
 import json
 import subprocess
@@ -65,25 +68,30 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--id', required=True, help='platform and architecture, like linux-arm64')
     parser.add_argument('-o', '--output', type=Path, required=True)
+    parser.add_argument('--require', action='store_true', help='fail without a valid profile')
     args = parser.parse_args()
 
     base = f'{URL}/profiles/{args.id}'
     partial = args.output.with_name(f'{args.output.name}.part')
+    # a profile left over from an earlier run is not the one that was verified
+    args.output.unlink(missing_ok=True)
     try:
         entry = pick(json.loads(fetch(f'{base}/index.json')), CHROMIUM_VERSION)
         if not entry:
-            print(f'no pgo profile for {CHROMIUM_VERSION}')
-            return 0
+            raise LookupError(f'none is published for {CHROMIUM_VERSION}')
+
+        compressed = fetch(f'{base}/{entry["file"]}', timeout=120)
+        digest = hashlib.sha256(compressed).hexdigest()
+        if digest != entry['sha256']:
+            raise ValueError(f'sha256 is {digest}, expected {entry["sha256"]}')
 
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(['zstd', '-d', '-q', '-f', '-o', partial],
-                       input=fetch(f'{base}/{entry["file"]}', timeout=120),
-                       check=True)
+        subprocess.run(['zstd', '-d', '-q', '-f', '-o', partial], input=compressed, check=True)
         partial.replace(args.output)
     except Exception as error: # pylint: disable=broad-except
-        print(f'no pgo profile, since it could not be fetched: {error}')
+        print(f'no pgo profile: {error}')
         partial.unlink(missing_ok=True)
-        return 0
+        return 1 if args.require else 0
 
     print(f'pgo profile of {entry["version"]}, sha256 {entry["sha256"]}')
     return 0
