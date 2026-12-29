@@ -85,6 +85,8 @@ BangManager::Result ParseManifest(const std::string& manifest) {
                                                      : BANG_CATEGORY_OTHER});
     }
   }
+  // The catalogue is cached for the life of the process.
+  bangs.shrink_to_fit();
   return base::MakeRefCounted<Catalogue>(std::move(bangs));
 }
 
