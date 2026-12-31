@@ -62,7 +62,7 @@
  #include "components/search_engines/template_url_data.h"
  #include "components/search_engines/template_url_starter_pack_data.h"
  #include "third_party/search_engines_data/resources/definitions/prepopulated_engines.h"
-@@ -530,3 +531,21 @@ std::unique_ptr<TemplateURLData> Templat
+@@ -530,3 +531,20 @@ std::unique_ptr<TemplateURLData> Templat
  
    return turl;
  }
@@ -80,7 +80,6 @@
 +  turl.bang_category = bang.category;
 +
 +  turl.safe_for_autoreplace = false;
-+  turl.GenerateSyncGUID();
 +  turl.is_active = TemplateURLData::ActiveStatus::kTrue;
 +  return turl;
 +}
