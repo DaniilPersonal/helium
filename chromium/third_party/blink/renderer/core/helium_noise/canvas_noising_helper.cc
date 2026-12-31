@@ -504,6 +504,31 @@ void HeliumNoisePixelBuffer(const HeliumNoiseHash& token_hash,
   }
 }
 
+// Reads the pixels of |snapshot| described by |info| at |origin| and quantizes
+// them into |quantized|.
+bool ReadQuantizedPixels(StaticBitmapImage& snapshot,
+                         const SkImageInfo& info,
+                         const gfx::Point& origin,
+                         Vector<uint32_t>& quantized) {
+  // Quantized 8-bit pixels are the pixels themselves on little-endian, so they
+  // are read in place.
+  if (info.bytesPerPixel() == kChannelsPerPixel) {
+    quantized.resize(
+        base::checked_cast<wtf_size_t>(info.width() * info.height()));
+    return snapshot.PaintImageForCurrentFrame().readPixels(
+        info, quantized.data(), info.minRowBytes(), origin.x(), origin.y());
+  }
+
+  SkBitmap bm;
+  if (!bm.tryAllocPixels(info) ||
+      !snapshot.PaintImageForCurrentFrame().readPixels(
+          bm.info(), bm.getPixels(), bm.rowBytes(), origin.x(), origin.y())) {
+    return false;
+  }
+  quantized = QuantizePixels(info.colorType(), gfx::SkPixmapToSpan(bm.pixmap()));
+  return true;
+}
+
 std::optional<HeliumNoiseHash> GetCanvasTokenHash(
     ExecutionContext* execution_context) {
   if (!base::FeatureList::IsEnabled(blink::features::kHeliumNoiseCanvas)) {
@@ -629,18 +654,14 @@ bool CanvasNoisingHelper::MaybeNoiseImageData(
 
   NoiseSource source{source_rect, canvas_rect, {}};
   SkPixmap image_data_pixmap = image_data->GetSkPixmap();
-  SkBitmap bm;
   if (image_data_rect.Contains(source_rect)) {
     // The readback already has every pixel its noise depends on.
     source.rect = image_data_rect;
     source.pixels = QuantizePixels(color_type, pixels);
-  } else if (bm.tryAllocPixels(image_data_pixmap.info().makeWH(
-                 source_rect.width(), source_rect.height())) &&
-             snapshot.PaintImageForCurrentFrame().readPixels(
-                 bm.info(), bm.getPixels(), bm.rowBytes(), source_rect.x(),
-                 source_rect.y())) {
-    source.pixels =
-        QuantizePixels(color_type, gfx::SkPixmapToSpan(bm.pixmap()));
+  } else if (ReadQuantizedPixels(snapshot,
+                                 image_data_pixmap.info().makeWH(
+                                     source_rect.width(), source_rect.height()),
+                                 source_rect.origin(), source.pixels)) {
     // GPU readbacks can fail without reporting it, so only take the pixels
     // around the readback from this read. The readback's own pixels decide
     // what gets noised, and a failed read can't make them look empty.
