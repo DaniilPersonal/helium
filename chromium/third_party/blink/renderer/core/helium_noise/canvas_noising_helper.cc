@@ -268,42 +268,47 @@ void StoreFloatPixel(base::span<uint8_t, kFloatPixelBytes> destination,
 
 // Quantizes |pixels| of |color_type|, tightly packed with 4 channels per
 // pixel, to RGBA8 values, so that noise is computed the same way for every
-// format.
-Vector<uint32_t> QuantizePixels(SkColorType color_type,
-                                base::span<const uint8_t> pixels) {
-  Vector<uint32_t> quantized;
+// format. |quantized| has one element per pixel.
+void QuantizePixelsInto(SkColorType color_type,
+                        base::span<const uint8_t> pixels,
+                        base::span<uint32_t> quantized) {
   switch (color_type) {
     case kRGBA_8888_SkColorType:
     case kBGRA_8888_SkColorType:
-      quantized.reserve(
-          base::checked_cast<wtf_size_t>(pixels.size() / kChannelsPerPixel));
       for (size_t i = 0; i < pixels.size(); i += kChannelsPerPixel) {
-        quantized.push_back(base::U32FromLittleEndian(
-            pixels.subspan(i).first<kChannelsPerPixel>()));
+        quantized[i / kChannelsPerPixel] = base::U32FromLittleEndian(
+            pixels.subspan(i).first<kChannelsPerPixel>());
       }
       break;
     case kRGBA_F16_SkColorType:
-      quantized.reserve(
-          base::checked_cast<wtf_size_t>(pixels.size() / kHalfFloatPixelBytes));
       for (size_t i = 0; i < pixels.size(); i += kHalfFloatPixelBytes) {
         std::array<float, kChannelsPerPixel> pixel =
             LoadHalfFloatPixel(pixels.subspan(i).first<kHalfFloatPixelBytes>());
-        quantized.push_back(QuantizedFloatPixelValue(base::span(pixel)));
+        quantized[i / kHalfFloatPixelBytes] =
+            QuantizedFloatPixelValue(base::span(pixel));
       }
       break;
     case kRGBA_F32_SkColorType:
-      quantized.reserve(
-          base::checked_cast<wtf_size_t>(pixels.size() / kFloatPixelBytes));
       for (size_t i = 0; i < pixels.size(); i += kFloatPixelBytes) {
         std::array<float, kChannelsPerPixel> pixel =
             LoadFloatPixel(pixels.subspan(i).first<kFloatPixelBytes>());
-        quantized.push_back(QuantizedFloatPixelValue(base::span(pixel)));
+        quantized[i / kFloatPixelBytes] =
+            QuantizedFloatPixelValue(base::span(pixel));
       }
       break;
     default:
       NOTREACHED() << "Unsupported canvas color type for noising: "
                    << static_cast<int>(color_type);
   }
+}
+
+Vector<uint32_t> QuantizePixels(SkColorType color_type,
+                                base::span<const uint8_t> pixels) {
+  const size_t pixel_bytes =
+      static_cast<size_t>(SkColorTypeBytesPerPixel(color_type));
+  Vector<uint32_t> quantized(
+      base::checked_cast<wtf_size_t>(pixels.size() / pixel_bytes));
+  QuantizePixelsInto(color_type, pixels, base::span(quantized));
   return quantized;
 }
 
@@ -639,16 +644,21 @@ bool CanvasNoisingHelper::MaybeNoiseImageData(
     // GPU readbacks can fail without reporting it, so only take the pixels
     // around the readback from this read. The readback's own pixels decide
     // what gets noised, and a failed read can't make them look empty.
-    const Vector<uint32_t> readback = QuantizePixels(color_type, pixels);
+    const size_t pixel_bytes =
+        static_cast<size_t>(SkColorTypeBytesPerPixel(color_type));
     const gfx::Rect readback_rect =
         gfx::IntersectRects(image_data_rect, canvas_rect);
     for (int y = readback_rect.y(); y < readback_rect.bottom(); ++y) {
       const size_t row_width =
           base::checked_cast<size_t>(readback_rect.width());
-      base::span(source.pixels)
-          .subspan(PixelIndex(source_rect, readback_rect.x(), y), row_width)
-          .copy_from(base::span(readback).subspan(
-              PixelIndex(image_data_rect, readback_rect.x(), y), row_width));
+      QuantizePixelsInto(
+          color_type,
+          pixels.subspan(
+              PixelIndex(image_data_rect, readback_rect.x(), y) * pixel_bytes,
+              row_width * pixel_bytes),
+          base::span(source.pixels)
+              .subspan(PixelIndex(source_rect, readback_rect.x(), y),
+                       row_width));
     }
   } else {
     // Without the pixels around it, the readback can only be noised as if it
