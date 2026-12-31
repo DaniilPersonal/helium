@@ -10,6 +10,7 @@
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
 #include "base/no_destructor.h"
+#include "base/numerics/safe_conversions.h"
 #include "base/task/thread_pool.h"
 #include "components/helium_services/helium_services_helpers.h"
 #include "net/http/http_status_code.h"
@@ -80,7 +81,8 @@ BangManager::Result ParseManifest(const std::string& manifest) {
       if (!trigger.is_string() || trigger.GetString().empty()) {
         continue;
       }
-      bangs.push_back({bangs.size(), *name, trigger.GetString(), *url,
+      bangs.push_back({*name, trigger.GetString(), *url,
+                       base::checked_cast<uint32_t>(bangs.size()),
                        category && *category == "ai" ? BANG_CATEGORY_AI
                                                      : BANG_CATEGORY_OTHER});
     }

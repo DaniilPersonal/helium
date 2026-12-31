@@ -5,7 +5,7 @@
 #ifndef COMPONENTS_SEARCH_ENGINES_TEMPLATE_URL_BANG_H_
 #define COMPONENTS_SEARCH_ENGINES_TEMPLATE_URL_BANG_H_
 
-#include <stddef.h>
+#include <stdint.h>
 
 #include <string>
 
@@ -17,10 +17,11 @@ enum BangCategory {
 };
 
 struct Bang {
-  size_t id;
   std::string name;
   std::string bang;
   std::string template_url;
+  // Last and together, so that they share 8 bytes.
+  uint32_t id;
   BangCategory category = BANG_CATEGORY_OTHER;
 };
 
